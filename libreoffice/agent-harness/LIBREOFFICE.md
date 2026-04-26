@@ -2,82 +2,125 @@
 
 ## Overview
 
-The LibreOffice CLI harness provides command-line document editing for
-Writer (word processor), Calc (spreadsheet), and Impress (presentations).
-It produces real ODF files (ZIP archives with XML) that can be opened by
-LibreOffice and other ODF-compatible applications.
+LibreOffice has a powerful headless CLI for batch conversion, document processing, and automation — **no GUI required**. Installed on N100 at `/usr/bin/libreoffice` (version 24.2.7.2).
 
 ## Architecture
 
+- **Binary**: `/usr/bin/soffice` or `/usr/bin/libreoffice` (same executable)
+- **Headless mode**: `--headless` — runs without GUI, suitable for servers/automation
+- **Python UNO bridge**: `python3 -c "import uno"` — available if `python3-lo-uno` or LibreOffice Python is set up
+- **Output**: Real ODF/DOCX/XLSX/PDF files
+
+## Key Capabilities
+
+| Capability | Command |
+|------------|---------|
+| Batch convert to PDF | `libreoffice --headless --convert-to pdf --outdir /output *.docx` |
+| Batch convert to ODT | `libreoffice --headless --convert-to odt --outdir /output *.doc` |
+| Convert single file | `libreoffice --headless --convert-to pdf /path/to/file.docx` |
+| Specify output dir | `--outdir /path/to/dir` |
+| Convert images too | `--convert-images-to` |
+| Filter-specific convert | `--convert-to pdf:writer_pdf_Export` |
+
+## Common Workflows
+
+### Convert DOCX to PDF
+```bash
+libreoffice --headless --convert-to pdf --outdir /tmp /path/to/document.docx
 ```
-cli/
-  __init__.py
-  __main__.py              # python3 -m cli.libreoffice_cli entry point
-  libreoffice_cli.py       # Click CLI with groups and REPL
-  core/
-    __init__.py
-    document.py            # create/open/save/info/profiles
-    writer.py              # paragraphs, headings, lists, tables, page breaks
-    calc.py                # sheets, cells, formulas
-    impress.py             # slides, elements
-    styles.py              # named styles, apply to content
-    export.py              # ODF, HTML, text export
-    session.py             # undo/redo state management
-  utils/
-    __init__.py
-    odf_utils.py           # ODF XML generation and ZIP packaging
-  tests/
-    __init__.py
-    test_core.py           # 60+ unit tests
-    test_full_e2e.py       # 40+ E2E tests with ODF validation
+
+### Batch convert all Word docs in folder to PDF
+```bash
+libreoffice --headless --convert-to pdf --outdir /tmp/converted /path/to/*.docx
 ```
 
-## Project Format
+### Convert to ODT (LibreOffice native format)
+```bash
+libreoffice --headless --convert-to odt --outdir /tmp /path/to/file.doc
+```
 
-Documents are stored as JSON project files (`.lo-cli.json`) with this structure:
+### Convert Excel to ODS
+```bash
+libreoffice --headless --convert-to ods --outdir /tmp /path/to/spreadsheet.xlsx
+```
 
-- **Writer**: `{"type": "writer", "content": [...], "styles": {...}, "settings": {...}}`
-- **Calc**: `{"type": "calc", "sheets": [...], "styles": {...}, "settings": {...}}`
-- **Impress**: `{"type": "impress", "slides": [...], "styles": {...}, "settings": {...}}`
+### Convert to PDF with specific filter
+```bash
+libreoffice --headless --convert-to pdf:writer_pdf_Export --outdir /tmp /path/to/file.docx
+```
 
-## Key Design Decisions
+### Convert and include images in output
+```bash
+libreoffice --headless --convert-to pdf --convert-images-to --outdir /tmp /path/to/file.docx
+```
 
-1. **Python stdlib only** (plus click): No Pillow, numpy, or LibreOffice needed
-2. **Real ODF output**: ZIP files with proper mimetype, content.xml, styles.xml, meta.xml, manifest.xml
-3. **Undo/redo**: Deep-copy snapshots before every mutation
-4. **Multi-format**: Same CLI handles Writer, Calc, and Impress
-5. **JSON mode**: `--json` flag for agent consumption
+### Open and resave as different format (implicit)
+```bash
+libreoffice --headless --convert-to xlsx --outdir /tmp /path/to/file.ods
+```
+
+### Use macro on command line (with socket)
+```bash
+libreoffice --headless "macro:///Standard.Module1.MyMacro(/path/to/file.odt)"
+```
+
+### Convert all files in current directory to PDF (with subfolders)
+```bash
+find . -name "*.doc" -o -name "*.docx" -o -name "*.xls" -o -name "*.xlsx" | \
+  xargs -I {} libreoffice --headless --convert-to pdf --outdir ./converted {}
+```
+
+## Filter Names Reference
+
+| Format | Filter Name |
+|--------|-------------|
+| PDF | `writer_pdf_Export` |
+| ODT | `writer8` |
+| DOCX | `MS Word 2007 XML` |
+| XLSX | `Calc MS Excel 2007 XML` |
+| ODS | `calc8` |
+| PPTX | `Impress MS PowerPoint 2007 XML` |
+| ODP | `impress8` |
+| HTML | `HTML (StarWriter)` / `calc_html` |
+| CSV (from Calc) | `text - txt - csv (StarCalc)` |
+
+## Settings for Automation
+
+```bash
+# Skip startup wizard, don't restore previous session
+libreoffice --headless --nodefault --nofirststartwizard --norestore \
+  --convert-to pdf --outdir /tmp /path/to/file.docx
+```
+
+## Environment Variables
+
+| Variable | Effect |
+|----------|--------|
+| `HOME=/tmp` | Run in temp home (avoids lock files) |
+| `TMPDIR=/tmp` | Temp directory |
+| `SAL_USE_VCLPLUGIN=svp` | Use svp (headless) plugin |
+
+## Troubleshooting
+
+**Lock file issues**: Set `HOME=/tmp` to avoid `~/.config/libreoffice` locks
+
+**Port conflicts**: UNO socket uses port 2002-2004; `--accept` lets you specify
+
+**Permission denied on convert**: Ensure output dir is writable
+
+**Segfault on some DOC files**: Try `--infilter="Microsoft Word 2007-2019"` or install `libreoffice-writer-noconv` for legacy filters
 
 ## Running
 
 ```bash
-cd /root/cli-anything/libreoffice/agent-harness
-pip install click
-python3 -m cli.libreoffice_cli --help
-python3 -m pytest cli/tests/ -v
-```
+# Check version
+libreoffice --version
 
-## Common Workflows
+# Show full help
+libreoffice --help
 
-### Create a Writer document and export to ODF
-```bash
-python3 -m cli.libreoffice_cli document new --type writer -n "Report" -o report.json
-python3 -m cli.libreoffice_cli --project report.json writer add-heading -t "Title" -l 1
-python3 -m cli.libreoffice_cli --project report.json writer add-paragraph -t "Body text"
-python3 -m cli.libreoffice_cli --project report.json export render report.odt -p odt --overwrite
-```
-
-### Create a spreadsheet
-```bash
-python3 -m cli.libreoffice_cli document new --type calc -o budget.json
-python3 -m cli.libreoffice_cli --project budget.json calc set-cell A1 "Revenue" --type string
-python3 -m cli.libreoffice_cli --project budget.json calc set-cell B1 "50000" --type float
-python3 -m cli.libreoffice_cli --project budget.json export render budget.ods -p ods --overwrite
-```
-
-### Create a presentation
-```bash
-python3 -m cli.libreoffice_cli document new --type impress -o deck.json
-python3 -m cli.libreoffice_cli --project deck.json impress add-slide -t "Welcome" -c "Hello"
-python3 -m cli.libreoffice_cli --project deck.json export render deck.odp -p odp --overwrite
+# Show filter-specific help
+libreoffice --helpwriter
+libreoffice --helpcalc
+libreoffice --helpimpress
 ```
